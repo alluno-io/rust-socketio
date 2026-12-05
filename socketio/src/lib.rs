@@ -203,6 +203,13 @@ pub use client::{ClientBuilder as SocketBuilder, RawClient as Socket};
 pub(crate) mod test {
     use url::Url;
 
+    pub(crate) fn tls_config() -> rust_engineio::TlsConfig {
+        let config = rustls::ClientConfig::builder()
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_no_client_auth();
+        std::sync::Arc::new(config)
+    }
+
     /// The socket.io server for testing runs on port 4200
     const SERVER_URL: &str = "http://localhost:4200";
 

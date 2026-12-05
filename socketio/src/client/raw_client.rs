@@ -418,7 +418,6 @@ mod test {
     use super::*;
     use crate::{client::TransportType, payload::Payload, ClientBuilder};
     use bytes::Bytes;
-    use native_tls::TlsConnector;
     use serde_json::json;
     use std::time::Duration;
 
@@ -474,10 +473,7 @@ mod test {
         // test socket build logic
         let socket_builder = ClientBuilder::new(url);
 
-        let tls_connector = TlsConnector::builder()
-            .use_sni(true)
-            .build()
-            .expect("Found illegal configuration");
+        let tls_connector = crate::test::tls_config();
 
         let socket = socket_builder
             .namespace("/admin")
@@ -515,10 +511,7 @@ mod test {
         // test socket build logic
         let socket_builder = ClientBuilder::new(url);
 
-        let tls_connector = TlsConnector::builder()
-            .use_sni(true)
-            .build()
-            .expect("Found illegal configuration");
+        let tls_connector = crate::test::tls_config();
 
         let socket = socket_builder
             .namespace("/admin")

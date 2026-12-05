@@ -32,6 +32,8 @@ pub enum Error {
     IncompleteResponseFromReqwest(#[from] ReqwestError),
     #[error("Error with websocket connection: {0}")]
     WebsocketError(#[from] TungsteniteError),
+    #[error("Error while building the TLS configuration: {0}")]
+    TlsConfig(#[from] rustls::Error),
     #[error("Network request returned with status code: {0}")]
     IncompleteHttp(u16),
     #[error("Got illegal handshake response: {0}")]
