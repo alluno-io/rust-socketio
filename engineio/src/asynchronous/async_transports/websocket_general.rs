@@ -1,4 +1,4 @@
-use std::{borrow::Cow, str::from_utf8, sync::Arc, task::Poll};
+use std::{str::from_utf8, sync::Arc, task::Poll};
 
 use crate::{error::Result, Error, Packet, PacketId};
 use bytes::{BufMut, Bytes, BytesMut};
@@ -42,9 +42,10 @@ impl AsyncWebsocketGeneralTransport {
         let mut sender = self.sender.lock().await;
 
         sender
-            .send(Message::text(Cow::Borrowed(from_utf8(&Bytes::from(
-                Packet::new(PacketId::Ping, Bytes::from("probe")),
-            ))?)))
+            .send(Message::text(from_utf8(&Bytes::from(Packet::new(
+                PacketId::Ping,
+                Bytes::from("probe"),
+            )))?))
             .await?;
 
         let msg = receiver
@@ -57,9 +58,10 @@ impl AsyncWebsocketGeneralTransport {
         }
 
         sender
-            .send(Message::text(Cow::Borrowed(from_utf8(&Bytes::from(
-                Packet::new(PacketId::Upgrade, Bytes::from("")),
-            ))?)))
+            .send(Message::text(from_utf8(&Bytes::from(Packet::new(
+                PacketId::Upgrade,
+                Bytes::from(""),
+            )))?))
             .await?;
 
         Ok(())
@@ -69,9 +71,9 @@ impl AsyncWebsocketGeneralTransport {
         let mut sender = self.sender.lock().await;
 
         let message = if is_binary_att {
-            Message::binary(Cow::Borrowed(data.as_ref()))
+            Message::binary(data)
         } else {
-            Message::text(Cow::Borrowed(std::str::from_utf8(data.as_ref())?))
+            Message::text(std::str::from_utf8(data.as_ref())?)
         };
 
         sender.send(message).await?;

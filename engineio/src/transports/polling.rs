@@ -1,8 +1,8 @@
 use crate::error::{Error, Result};
 use crate::transport::Transport;
+use crate::TlsConfig;
 use base64::{engine::general_purpose, Engine as _};
 use bytes::{BufMut, Bytes, BytesMut};
-use native_tls::TlsConnector;
 use reqwest::{
     blocking::{Client, ClientBuilder},
     header::HeaderMap,
@@ -21,22 +21,16 @@ impl PollingTransport {
     /// Creates an instance of `PollingTransport`.
     pub fn new(
         base_url: Url,
-        tls_config: Option<TlsConnector>,
+        tls_config: Option<TlsConfig>,
         opening_headers: Option<HeaderMap>,
     ) -> Self {
-        let client = match (tls_config, opening_headers) {
-            (Some(config), Some(map)) => ClientBuilder::new()
-                .use_preconfigured_tls(config)
-                .default_headers(map)
-                .build()
-                .unwrap(),
-            (Some(config), None) => ClientBuilder::new()
-                .use_preconfigured_tls(config)
-                .build()
-                .unwrap(),
-            (None, Some(map)) => ClientBuilder::new().default_headers(map).build().unwrap(),
-            (None, None) => Client::new(),
+        let config = tls_config.unwrap_or_else(|| crate::default_tls_config().unwrap());
+        let builder = ClientBuilder::new().tls_backend_preconfigured((*config).clone());
+        let builder = match opening_headers {
+            Some(map) => builder.default_headers(map),
+            None => builder,
         };
+        let client = builder.build().unwrap();
 
         let mut url = base_url;
         url.query_pairs_mut().append_pair("transport", "polling");

@@ -48,7 +48,7 @@
 //! * on_error
 //! * on_packet
 //!
-//! It is also possible to pass in custom tls configurations via the `TlsConnector` as well
+//! It is also possible to pass in custom tls configurations via a rustls `ClientConfig` as well
 //! as custom headers for the opening request.
 //!
 //! ## Async version
@@ -99,27 +99,86 @@ pub use client::{Client, ClientBuilder};
 pub use error::Error;
 pub use packet::{Packet, PacketId};
 
+/// The TLS settings a client connects with: a rustls client configuration, shared by the polling
+/// and the websocket transports.
+pub type TlsConfig = std::sync::Arc<rustls::ClientConfig>;
+
+/// The TLS settings both transports use when none are given: the system's certificate verifier
+/// on the process's crypto provider.
+pub fn default_tls_config() -> error::Result<TlsConfig> {
+    use rustls_platform_verifier::BuilderVerifierExt;
+    Ok(std::sync::Arc::new(
+        rustls::ClientConfig::builder()
+            .with_platform_verifier()?
+            .with_no_client_auth(),
+    ))
+}
+
 #[cfg(test)]
 pub(crate) mod test {
     use super::*;
-    use native_tls::TlsConnector;
-    const CERT_PATH: &str = "../ci/cert/ca.crt";
-    use native_tls::Certificate;
-    use std::fs::File;
-    use std::io::Read;
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    use rustls::{DigitallySignedStruct, SignatureScheme};
+    use std::sync::Arc;
 
-    pub(crate) fn tls_connector() -> error::Result<TlsConnector> {
-        let cert_path = std::env::var("CA_CERT_PATH").unwrap_or_else(|_| CERT_PATH.to_owned());
-        let mut cert_file = File::open(cert_path)?;
-        let mut buf = vec![];
-        cert_file.read_to_end(&mut buf)?;
-        let cert: Certificate = Certificate::from_pem(&buf[..]).unwrap();
-        Ok(TlsConnector::builder()
-            // ONLY USE FOR TESTING!
-            .danger_accept_invalid_hostnames(true)
-            .add_root_certificate(cert)
-            .build()
-            .unwrap())
+    /// Accepts any server certificate. ONLY USE FOR TESTING against the local test servers.
+    #[derive(Debug)]
+    struct AcceptAny(Arc<rustls::crypto::CryptoProvider>);
+
+    impl ServerCertVerifier for AcceptAny {
+        fn verify_server_cert(
+            &self,
+            _end_entity: &CertificateDer<'_>,
+            _intermediates: &[CertificateDer<'_>],
+            _server_name: &ServerName<'_>,
+            _ocsp_response: &[u8],
+            _now: UnixTime,
+        ) -> std::result::Result<ServerCertVerified, rustls::Error> {
+            Ok(ServerCertVerified::assertion())
+        }
+
+        fn verify_tls12_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &DigitallySignedStruct,
+        ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+            rustls::crypto::verify_tls12_signature(
+                message,
+                cert,
+                dss,
+                &self.0.signature_verification_algorithms,
+            )
+        }
+
+        fn verify_tls13_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &DigitallySignedStruct,
+        ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+            rustls::crypto::verify_tls13_signature(
+                message,
+                cert,
+                dss,
+                &self.0.signature_verification_algorithms,
+            )
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.0.signature_verification_algorithms.supported_schemes()
+        }
+    }
+
+    pub(crate) fn tls_connector() -> error::Result<TlsConfig> {
+        let builder = rustls::ClientConfig::builder();
+        let provider = builder.crypto_provider().clone();
+        let config = builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
+            .with_no_client_auth();
+        Ok(Arc::new(config))
     }
     /// The `engine.io` server for testing runs on port 4201
     const SERVER_URL: &str = "http://localhost:4201";

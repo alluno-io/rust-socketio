@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use crate::asynchronous::transport::AsyncTransport;
 use crate::error::Result;
+use crate::TlsConfig;
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::Stream;
 use futures_util::StreamExt;
 use http::HeaderMap;
-use native_tls::TlsConnector;
 use tokio::sync::RwLock;
 use tokio_tungstenite::connect_async_tls_with_config;
 use tokio_tungstenite::Connector;
@@ -32,9 +32,13 @@ impl WebsocketSecureTransport {
     /// Tls connector and an URL.
     pub(crate) async fn new(
         base_url: Url,
-        tls_config: Option<TlsConnector>,
+        tls_config: Option<TlsConfig>,
         headers: Option<HeaderMap>,
     ) -> Result<Self> {
+        let tls_config = match tls_config {
+            Some(config) => config,
+            None => crate::default_tls_config()?,
+        };
         let mut url = base_url;
         url.query_pairs_mut().append_pair("transport", "websocket");
         url.set_scheme("wss").unwrap();
@@ -56,7 +60,7 @@ impl WebsocketSecureTransport {
             req,
             None,
             /*disable_nagle=*/ false,
-            tls_config.map(Connector::NativeTls),
+            Some(Connector::Rustls(tls_config)),
         )
         .await?;
 
