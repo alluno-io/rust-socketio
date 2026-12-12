@@ -22,7 +22,7 @@ use crate::{
     Event, Payload,
 };
 
-#[derive(Default)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum DisconnectReason {
     /// There is no known reason for the disconnect; likely a network error
     #[default]
@@ -31,6 +31,18 @@ enum DisconnectReason {
     Manual,
     /// The server disconnected
     Server,
+}
+
+impl DisconnectReason {
+    /// The reason once the server has connected or disconnected the socket. A manual
+    /// disconnect is final: a server that answers it with a disconnect of its own, or
+    /// that accepts a reconnect already under way, must not bring the client back.
+    fn followed_by(self, next: Self) -> Self {
+        match self {
+            Self::Manual => Self::Manual,
+            _ => next,
+        }
+    }
 }
 
 /// Settings that can be updated before reconnecting to a server
@@ -136,6 +148,18 @@ impl Client {
         Ok(())
     }
 
+    /// Records the reason a packet from the server implies, unless the user already
+    /// disconnected manually.
+    async fn server_set_reason(&self, reason: DisconnectReason) {
+        let mut current = self.disconnect_reason.write().await;
+        *current = current.followed_by(reason);
+    }
+
+    /// Whether the user disconnected the client manually.
+    async fn disconnected_manually(&self) -> bool {
+        *self.disconnect_reason.read().await == DisconnectReason::Manual
+    }
+
     /// Drives the stream using a thread so messages are processed
     pub(crate) async fn poll_stream(&mut self) -> Result<()> {
         let builder = self.builder.read().await;
@@ -175,6 +199,9 @@ impl Client {
                         .build();
 
                     loop {
+                        if client_clone.disconnected_manually().await {
+                            break;
+                        }
                         if let Some(max_reconnect_attempts) = max_reconnect_attempts {
                             reconnect_attempts += 1;
                             if reconnect_attempts > max_reconnect_attempts {
@@ -196,6 +223,13 @@ impl Client {
                                 }
                             }
                         }
+                    }
+
+                    // A manual disconnect that arrived while reconnecting closes whatever
+                    // the reconnect opened and ends the client.
+                    if client_clone.disconnected_manually().await {
+                        let _ = client_clone.disconnect().await;
+                        break;
                     }
                 } else {
                     break;
@@ -505,11 +539,11 @@ impl Client {
                     }
                 }
                 PacketId::Connect => {
-                    *(self.disconnect_reason.write().await) = DisconnectReason::default();
+                    self.server_set_reason(DisconnectReason::default()).await;
                     self.callback(&Event::Connect, "").await?;
                 }
                 PacketId::Disconnect => {
-                    *(self.disconnect_reason.write().await) = DisconnectReason::Server;
+                    self.server_set_reason(DisconnectReason::Server).await;
                     self.callback(&Event::Close, "").await?;
                 }
                 PacketId::ConnectError => {
@@ -591,6 +625,16 @@ mod test {
         packet::{Packet, PacketId},
         Payload, TransportType,
     };
+
+    #[test]
+    fn a_manual_disconnect_is_final() {
+        use super::DisconnectReason::{Manual, Server, Unknown};
+
+        assert_eq!(Manual.followed_by(Server), Manual);
+        assert_eq!(Manual.followed_by(Unknown), Manual);
+        assert_eq!(Unknown.followed_by(Server), Server);
+        assert_eq!(Server.followed_by(Unknown), Unknown);
+    }
 
     #[tokio::test]
     async fn socket_io_integration() -> Result<()> {
