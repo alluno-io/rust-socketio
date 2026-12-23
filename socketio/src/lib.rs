@@ -166,6 +166,7 @@ async fn main() {
 #![warn(clippy::perf)]
 #![warn(clippy::correctness)]
 
+pub(crate) mod backoff;
 /// Defines client only structs
 pub mod client;
 /// Deprecated import since 0.3.0-alpha-2, use Event in the crate root instead.

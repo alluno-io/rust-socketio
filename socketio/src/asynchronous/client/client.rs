@@ -1,9 +1,8 @@
 use std::{ops::DerefMut, pin::Pin, sync::Arc};
 
-use backoff::{backoff::Backoff, ExponentialBackoffBuilder};
+use crate::backoff::Backoff;
 use futures_util::{future::BoxFuture, stream, Stream, StreamExt};
 use log::trace;
-use rand::{thread_rng, Rng};
 use serde_json::Value;
 use tokio::{
     sync::RwLock,
@@ -193,10 +192,7 @@ impl Client {
 
                 if should_reconnect {
                     let mut reconnect_attempts = 0;
-                    let mut backoff = ExponentialBackoffBuilder::new()
-                        .with_initial_interval(Duration::from_millis(reconnect_delay_min))
-                        .with_max_interval(Duration::from_millis(reconnect_delay_max))
-                        .build();
+                    let mut backoff = Backoff::new(reconnect_delay_min, reconnect_delay_max);
 
                     loop {
                         if client_clone.disconnected_manually().await {
@@ -216,11 +212,10 @@ impl Client {
                             }
                             Err(e) => {
                                 trace!("Failed to reconnect: {e:?}");
-                                if let Some(delay) = backoff.next_backoff() {
-                                    let delay_ms = delay.as_millis();
-                                    trace!("Waiting for {delay_ms}ms before reconnecting");
-                                    sleep(delay).await;
-                                }
+                                let delay = backoff.next_wait();
+                                let delay_ms = delay.as_millis();
+                                trace!("Waiting for {delay_ms}ms before reconnecting");
+                                sleep(delay).await;
                             }
                         }
                     }
@@ -393,7 +388,7 @@ impl Client {
         E: Into<Event>,
         D: Into<Payload>,
     {
-        let id = thread_rng().gen_range(0..999);
+        let id = rand::random_range(0..999);
         let socket_packet =
             Packet::new_from_payload(data.into(), event.into(), &self.nsp, Some(id))?;
 

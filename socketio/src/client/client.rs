@@ -4,35 +4,27 @@ use std::{
 };
 
 use super::{ClientBuilder, RawClient};
+use crate::backoff::Backoff;
 use crate::{
     error::Result,
     packet::{Packet, PacketId},
     Error,
 };
 pub(crate) use crate::{event::Event, payload::Payload};
-use backoff::ExponentialBackoff;
-use backoff::{backoff::Backoff, ExponentialBackoffBuilder};
 
 #[derive(Clone)]
 pub struct Client {
     builder: Arc<Mutex<ClientBuilder>>,
     client: Arc<RwLock<RawClient>>,
-    backoff: ExponentialBackoff,
 }
 
 impl Client {
     pub(crate) fn new(builder: ClientBuilder) -> Result<Self> {
         let builder_clone = builder.clone();
         let client = builder_clone.connect_raw()?;
-        let backoff = ExponentialBackoffBuilder::new()
-            .with_initial_interval(Duration::from_millis(builder.reconnect_delay_min))
-            .with_max_interval(Duration::from_millis(builder.reconnect_delay_max))
-            .build();
-
         let s = Self {
             builder: Arc::new(Mutex::new(builder)),
             client: Arc::new(RwLock::new(client)),
-            backoff,
         };
         s.poll_callback();
 
@@ -167,9 +159,13 @@ impl Client {
 
     fn reconnect(&mut self) -> Result<()> {
         let mut reconnect_attempts = 0;
-        let (reconnect, max_reconnect_attempts) = {
+        let (reconnect, max_reconnect_attempts, mut backoff) = {
             let builder = self.builder.lock()?;
-            (builder.reconnect, builder.max_reconnect_attempts)
+            (
+                builder.reconnect,
+                builder.max_reconnect_attempts,
+                Backoff::new(builder.reconnect_delay_min, builder.reconnect_delay_max),
+            )
         };
 
         if reconnect {
@@ -181,9 +177,7 @@ impl Client {
                     }
                 }
 
-                if let Some(backoff) = self.backoff.next_backoff() {
-                    std::thread::sleep(backoff);
-                }
+                std::thread::sleep(backoff.next_wait());
 
                 if self.do_reconnect().is_ok() {
                     break;
@@ -428,7 +422,6 @@ mod test {
         let mut socket = Client {
             builder: Arc::new(Mutex::new(builder)),
             client,
-            backoff: Default::default(),
         };
         let socket_clone = socket.clone();
 

@@ -14,7 +14,7 @@ license = "MIT"
 all-features = true
 
 [dependencies]
-base64 = "0.21.5"
+base64 = "0.23"
 bytes = "1"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "stream"] }
 adler32 = "1.2.0"
@@ -29,11 +29,11 @@ tokio = "1.36.0"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 async-trait = "0.1.79"
 async-stream = "0.3.5"
-thiserror = "1.0"
+thiserror = "2"
 url = "2.4.1"
 
 [dev-dependencies]
-criterion = { version = "0.5.1", features = ["async_tokio"] }
+criterion = { version = "0.8", features = ["async_tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
 lazy_static = "1.4.0"
 
